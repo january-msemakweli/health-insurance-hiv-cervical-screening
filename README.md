@@ -1,6 +1,6 @@
 # Health insurance, HIV status, and cervical cancer screening
 
-Replication code for three Demographic and Health Surveys: Ethiopia 2024, Zambia 2024, and Rwanda 2025. Each country is fit on its own. The outcome is lifetime cervical cancer screening, the exposure is current health insurance, and laboratory HIV status is the effect modifier.
+Reproducible code for three Demographic and Health Surveys: Ethiopia 2024, Zambia 2024, and Rwanda 2025. Each country is fit on its own. The outcome is lifetime cervical cancer screening, the exposure is current health insurance, and laboratory HIV status is the effect modifier.
 
 The scripts follow the methods section in order. Running `run_all.R` writes the tables behind the results and Figures 1 to 4 of the manuscript.
 

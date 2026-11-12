@@ -1,4 +1,4 @@
-# Setup for the public replication.
+# Setup for the public reproducible code.
 #
 # The manuscript names the surveys, the age rule, the weight, and the
 # models in words. This file is where those words are tied to file names,
