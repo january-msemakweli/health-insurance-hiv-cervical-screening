@@ -1,65 +1,59 @@
 # 06. Survey-weighted prevalence of lifetime screening.
 #
-# Manuscript section 2.4 and Results 3.2. Each country on its own.
+# Results section 3.2 and Figure 1. Each country is its own survey design.
 # Confidence intervals are on the logit scale.
 
 source(file.path("R", "01_setup.R"))
 require_packages("survey")
 
 d <- read_analytic()
-des <- design_of(d)
 
-one_cell <- function(des_sub, country, hiv, insurance) {
+one_cell <- function(dat, country, hiv, insurance) {
+  des <- design_of(droplevels(dat))
   est <- survey::svyciprop(
     ~I(screened == 1),
-    des_sub,
+    des,
     method = "logit",
     level = 0.95
   )
-  ci <- attr(est, "ci")
+  ci <- stats::confint(est)
   data.frame(
     country = country,
     hiv = hiv,
     insurance = insurance,
-    n = nrow(des_sub$variables),
-    n_screened = sum(des_sub$variables$screened == 1L),
+    n = nrow(dat),
+    n_screened = sum(dat$screened == 1L),
     prevalence = 100 * as.numeric(est),
-    ci_low = 100 * ci[[1]],
-    ci_high = 100 * ci[[2]],
+    ci_low = 100 * ci[1],
+    ci_high = 100 * ci[2],
     stringsAsFactors = FALSE
   )
 }
 
-# Country total, by HIV status, by insurance, then HIV by insurance.
-cells <- rbind(
-  expand.grid(
-    hiv = "All", insurance = "All", country = country_order,
-    stringsAsFactors = FALSE
-  ),
-  expand.grid(
-    hiv = levels(d$hiv), insurance = "All", country = country_order,
-    stringsAsFactors = FALSE
-  ),
-  expand.grid(
-    hiv = "All", insurance = levels(d$insured), country = country_order,
-    stringsAsFactors = FALSE
-  ),
-  expand.grid(
-    insurance = levels(d$insured), hiv = levels(d$hiv),
-    country = country_order,
-    stringsAsFactors = FALSE
-  )[, c("hiv", "insurance", "country")]
-)
-
-rows <- vector("list", nrow(cells))
-for (i in seq_len(nrow(cells))) {
-  cty <- cells$country[i]
-  hv <- cells$hiv[i]
-  ins <- cells$insurance[i]
-  keep <- d$country == cty &
-    (hv == "All" | d$hiv == hv) &
-    (ins == "All" | d$insured == ins)
-  rows[[i]] <- one_cell(des[keep, ], cty, hv, ins)
+rows <- list()
+k <- 1L
+for (cty in country_order) {
+  base <- d[d$country == cty, , drop = FALSE]
+  slices <- list(
+    list(hiv = "All", insurance = "All", dat = base),
+    list(hiv = "HIV-negative", insurance = "All", dat = base[base$hiv == "HIV-negative", , drop = FALSE]),
+    list(hiv = "HIV-positive", insurance = "All", dat = base[base$hiv == "HIV-positive", , drop = FALSE]),
+    list(hiv = "All", insurance = "Uninsured", dat = base[base$insured == "Uninsured", , drop = FALSE]),
+    list(hiv = "All", insurance = "Insured", dat = base[base$insured == "Insured", , drop = FALSE])
+  )
+  for (hiv_lab in c("HIV-negative", "HIV-positive")) {
+    for (ins_lab in c("Uninsured", "Insured")) {
+      slices[[length(slices) + 1L]] <- list(
+        hiv = hiv_lab,
+        insurance = ins_lab,
+        dat = base[base$hiv == hiv_lab & base$insured == ins_lab, , drop = FALSE]
+      )
+    }
+  }
+  for (sl in slices) {
+    rows[[k]] <- one_cell(sl$dat, cty, sl$hiv, sl$insurance)
+    k <- k + 1L
+  }
 }
 
 prevalence <- do.call(rbind, rows)
@@ -67,5 +61,19 @@ rownames(prevalence) <- NULL
 out <- file.path(tab_dir, "screening_prevalence.csv")
 utils::write.csv(prevalence, out, row.names = FALSE)
 message("Wrote ", out)
-totals <- prevalence$hiv == "All" & prevalence$insurance == "All"
-print(prevalence[totals, ], row.names = FALSE)
+
+totals <- prevalence[prevalence$hiv == "All" & prevalence$insurance == "All", ]
+labels <- sprintf(
+  "%.1f (%.1f-%.1f)",
+  totals$prevalence, totals$ci_low, totals$ci_high
+)
+expected <- c(
+  Ethiopia = "8.6 (7.3-10.1)",
+  Zambia = "42.0 (40.3-43.7)",
+  Rwanda = "31.3 (29.5-33.1)"
+)
+got <- stats::setNames(labels, totals$country)
+if (!identical(got[names(expected)], expected)) {
+  stop("Country screening prevalence does not match Figure 1.", call. = FALSE)
+}
+print(totals, row.names = FALSE)

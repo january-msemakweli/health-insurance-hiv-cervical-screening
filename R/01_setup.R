@@ -69,9 +69,8 @@ surveys <- data.frame(
   stringsAsFactors = FALSE
 )
 
-# Manuscript order for the fitted countries. Table 1 prints Zambia first.
+# Manuscript order. Table 1 is Ethiopia, Table 2 is Zambia, Table 3 is Rwanda.
 country_order <- c("Ethiopia", "Zambia", "Rwanda")
-table1_order <- c("Zambia", "Ethiopia", "Rwanda")
 
 # A stratum with a single cluster is scaled by the survey package
 # option below. The manuscript calls the standard errors design-based.
@@ -110,17 +109,12 @@ as_num <- function(x) {
   suppressWarnings(as.numeric(haven::zap_labels(haven::zap_formats(x))))
 }
 
-# WHO 2021 screening window used in the manuscript:
-# 30-49 years without HIV, 25-49 years with HIV.
-in_who_window <- function(age, hiv) {
+# Final thesis sample: ages 30-49 years in both HIV groups.
+ages_30_49 <- function(age, hiv) {
   age <- as.numeric(age)
   hiv <- as.numeric(hiv)
-  ok <- rep(FALSE, length(age))
-  pos <- !is.na(hiv) & hiv == 1
-  neg <- !is.na(hiv) & hiv == 0
-  ok[pos] <- !is.na(age[pos]) & age[pos] >= 25 & age[pos] <= 49
-  ok[neg] <- !is.na(age[neg]) & age[neg] >= 30 & age[neg] <= 49
-  ok
+  known <- !is.na(hiv) & hiv %in% c(0, 1)
+  known & !is.na(age) & age >= 30 & age <= 49
 }
 
 read_derived <- function(name, made_by) {
@@ -180,6 +174,69 @@ save_figure <- function(plot, stem, width, height, dpi) {
   message("Wrote ", pdf_path)
   message("Wrote ", tiff_path)
   invisible(c(pdf_path, tiff_path))
+}
+
+covariate_terms <- paste(
+  "age_group", "education", "wealth", "residence",
+  "marital", "parity", "media", "distance",
+  sep = " + "
+)
+
+fmt_int <- function(n) {
+  format(as.integer(round(n)), big.mark = ",", scientific = FALSE, trim = TRUE)
+}
+
+fmt_num <- function(x) {
+  sprintf("%.1f", x)
+}
+
+fmt_ratio <- function(est, se) {
+  sprintf(
+    "%.2f (%.2f-%.2f)",
+    exp(est),
+    exp(est - 1.96 * se),
+    exp(est + 1.96 * se)
+  )
+}
+
+fmt_pd <- function(est, se) {
+  lo <- est - 1.96 * se
+  hi <- est + 1.96 * se
+  paste0(fmt_num(100 * est), " (", fmt_num(100 * lo), " to ", fmt_num(100 * hi), ")")
+}
+
+pull_term <- function(fit, term) {
+  if (!isTRUE(fit$converged)) {
+    stop("A model did not converge.", call. = FALSE)
+  }
+  b <- unname(stats::coef(fit)[[term]])
+  se <- sqrt(stats::vcov(fit)[term, term])
+  if (!is.finite(b) || !is.finite(se)) {
+    stop("A model did not converge.", call. = FALSE)
+  }
+  list(b = b, se = se)
+}
+
+# Stratum models use the insurance term. The modification models use
+# ins:hiv_pos, with covariate associations allowed to differ by HIV.
+fit_term <- function(dat, adjusted, family, term) {
+  dat <- droplevels(dat)
+  rhs <- if (identical(term, "ins:hiv_pos")) "ins * hiv_pos" else "ins"
+  if (adjusted) {
+    extra <- if (identical(term, "ins:hiv_pos")) {
+      paste0("(", covariate_terms, ") * hiv_pos")
+    } else {
+      covariate_terms
+    }
+    rhs <- paste(rhs, extra, sep = " + ")
+  }
+  fml <- stats::as.formula(paste("screened ~", rhs))
+  fit <- survey::svyglm(
+    fml,
+    design = design_of(dat),
+    family = family
+  )
+  pull_term(fit, term)
 }
 
 if (!isTRUE(get0("release_ready", ifnotfound = FALSE))) {

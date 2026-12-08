@@ -24,8 +24,7 @@ steps <- c(
   "R/09_effect_modification.R",
   "R/10_figure1_flowchart.R",
   "R/11_figure2_prevalence.R",
-  "R/12_figure3_maps.R",
-  "R/13_figure4_forest.R"
+  "R/12_figure3_maps.R"
 )
 
 for (step in steps) {

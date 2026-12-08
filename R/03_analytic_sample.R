@@ -2,7 +2,7 @@
 #
 # Manuscript sections 2.2 and 2.3.
 # Laboratory HIV result, negative or positive.
-# Age 30-49 years without HIV, and 25-49 years with HIV.
+# Ages 30-49 years for women living with HIV and women without HIV.
 # Screening: yes stays yes. No and don't know are not screened.
 # Insurance is coverage at the interview.
 # Covariates are the block in section 2.3. The manuscript says they
@@ -13,7 +13,7 @@ source(file.path("R", "01_setup.R"))
 d <- read_derived("linked_interviews.rds", "R/02_link_surveys.R")
 
 hiv_known <- d$hiv_code %in% c(0, 1)
-age_ok <- in_who_window(d$age, d$hiv_code)
+age_ok <- ages_30_49(d$age, d$hiv_code)
 eligible <- hiv_known & age_ok
 
 if (any(eligible & !(d$insured_code %in% c(0, 1)))) {
@@ -40,8 +40,8 @@ a$dont_know <- as.integer(a$screen_code == 8)
 
 a$age_group <- cut(
   a$age,
-  breaks = c(24, 29, 34, 39, 44, 49),
-  labels = c("25-29", "30-34", "35-39", "40-44", "45-49"),
+  breaks = c(29, 34, 39, 44, 49),
+  labels = c("30-34", "35-39", "40-44", "45-49"),
   right = TRUE
 )
 a$residence <- recode(
@@ -73,8 +73,8 @@ weekly <- a$news_code %in% c(2, 3) |
   a$radio_code %in% c(2, 3) |
   a$tv_code %in% c(2, 3)
 a$media <- factor(
-  ifelse(weekly, "Any weekly media", "No weekly media"),
-  levels = c("No weekly media", "Any weekly media")
+  ifelse(weekly, "Any weekly newspaper, radio, or television", "No weekly media"),
+  levels = c("No weekly media", "Any weekly newspaper, radio, or television")
 )
 a$distance <- recode(
   a$distance_code, c(1, 2), c("Big problem", "Not a big problem"),
@@ -98,6 +98,8 @@ if (any(is.na(a$hiv_weight) | a$hiv_weight <= 0)) {
 
 # DHS stores the HIV weight as an integer with six implied decimals.
 a$weight <- a$hiv_weight / 1e6
+a$ins <- as.integer(a$insured == "Insured")
+a$hiv_pos <- as.integer(a$hiv == "HIV-positive")
 a$psu <- paste(a$country_code, a$cluster, sep = "_")
 a$stratum_id <- paste(a$country_code, a$stratum, sep = "_")
 a$country <- factor(a$country, levels = country_order)
@@ -106,10 +108,18 @@ keep <- c(
   "country", "country_code", "survey_year", "age", "age_group",
   "hiv", "insured", "screened", "dont_know",
   "residence", "education", "wealth", "marital", "parity", "media",
-  "distance", "cluster", "stratum", "weight", "psu", "stratum_id"
+  "distance", "cluster", "stratum", "weight", "ins", "hiv_pos",
+  "psu", "stratum_id"
 )
 a <- a[, keep, drop = FALSE]
 rownames(a) <- NULL
+
+if (nrow(a) != 14666L) {
+  stop("Analytic sample is ", nrow(a), ", not 14,666.", call. = FALSE)
+}
+if (any(a$age < 30 | a$age > 49)) {
+  stop("A woman outside ages 30-49 remained in the sample.", call. = FALSE)
+}
 
 out <- file.path(derived_dir, "analytic_sample.rds")
 saveRDS(a, out)

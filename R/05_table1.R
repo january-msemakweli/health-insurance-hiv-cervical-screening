@@ -1,128 +1,168 @@
-# 05. Table 1. Insured and uninsured women, within each country.
+# 05. Tables 1 to 3. Characteristics, one table per country.
 #
-# Unweighted counts, survey-weighted percentages, and a signed
-# standardized mean difference (insured minus uninsured). Age is the
-# survey-weighted mean and the survey standard deviation.
-# A positive difference means the level, or the mean, is higher
-# among insured women.
+# Columns are Overall, women living with HIV, and women without HIV.
+# Each of those is split into insured and uninsured.
+# Counts are unweighted. Percentages and the age mean are survey-weighted.
+# There is no standardized mean difference.
 
 source(file.path("R", "01_setup.R"))
 require_packages("survey")
 
 d <- read_analytic()
 
-wmean <- function(x, w) sum(w * x) / sum(w)
-wvar <- function(x, w) {
-  m <- wmean(x, w)
-  sum(w * (x - m)^2) / sum(w)
+fmt_n_pct <- function(n, pct) {
+  paste0(fmt_int(n), " (", sprintf("%.1f", pct), ")")
 }
-signed_smd <- function(x, insured, w) {
-  ok <- !is.na(x) & is.finite(w) & w > 0
-  x <- x[ok]
-  insured <- insured[ok]
-  w <- w[ok]
-  m1 <- wmean(x[insured], w[insured])
-  m0 <- wmean(x[!insured], w[!insured])
-  v1 <- wvar(x[insured], w[insured])
-  v0 <- wvar(x[!insured], w[!insured])
-  den <- sqrt((v1 + v0) / 2)
-  if (!is.finite(den) || den < 1e-12) {
-    if (is.finite(m1) && is.finite(m0) && abs(m1 - m0) < 1e-8) return(0)
-    return(NA_real_)
-  }
-  (m1 - m0) / den
+fmt_mean_sd <- function(m, s) {
+  paste0(sprintf("%.2f", m), " (", sprintf("%.2f", s), ")")
 }
 
-table_row <- function(country, characteristic, level, ins, un, smd) {
-  data.frame(
-    country = country,
-    characteristic = characteristic,
-    level = level,
-    n_insured = ins[["n"]],
-    stat_insured = ins[["stat"]],
-    sd_insured = ins[["sd"]],
-    n_uninsured = un[["n"]],
-    stat_uninsured = un[["stat"]],
-    sd_uninsured = un[["sd"]],
-    smd = smd,
-    stringsAsFactors = FALSE
-  )
+wt_pct <- function(design, varname, levs) {
+  x <- design$variables[[varname]]
+  ok <- !is.na(x)
+  if (any(!ok)) design <- subset(design, ok)
+  tab <- survey::svytable(stats::as.formula(paste0("~", varname)), design)
+  pct <- 100 * prop.table(tab)
+  out <- stats::setNames(rep(NA_real_, length(levs)), levs)
+  hit <- intersect(levs, names(pct))
+  out[hit] <- as.numeric(pct[hit])
+  out
 }
 
-characteristics <- c(
-  hiv = "HIV status",
-  age_group = "Age group, years",
-  residence = "Residence",
-  education = "Education",
-  wealth = "Wealth quintile",
-  marital = "Marital status",
-  parity = "Children ever born",
-  media = "Weekly media exposure",
-  distance = "Distance to a health facility",
-  screened_lab = "Cervical cancer screening"
-)
-d$screened_lab <- factor(
-  ifelse(d$screened == 1, "Screened", "Not screened"),
-  levels = c("Not screened", "Screened")
+wt_mean_sd <- function(design) {
+  m <- as.numeric(survey::svymean(~age, design, na.rm = TRUE))
+  v <- as.numeric(survey::svyvar(~age, design, na.rm = TRUE))
+  c(mean = m, sd = sqrt(v))
+}
+
+arm_specs <- c(
+  overall_insured = "Overall | Insured",
+  overall_uninsured = "Overall | Uninsured",
+  wlhiv_insured = "WLHIV | Insured",
+  wlhiv_uninsured = "WLHIV | Uninsured",
+  wwhiv_insured = "WWHIV | Insured",
+  wwhiv_uninsured = "WWHIV | Uninsured"
 )
 
-rows <- list()
-for (cty in table1_order) {
-  sub <- d[d$country == cty, , drop = FALSE]
-  insured <- sub$insured == "Insured"
-  w_ins <- sub$weight[insured]
-  w_un <- sub$weight[!insured]
-
-  rows[[length(rows) + 1L]] <- table_row(
-    cty, "N", "Unweighted",
-    c(n = sum(insured), stat = NA, sd = NA),
-    c(n = sum(!insured), stat = NA, sd = NA),
-    NA
+one_table <- function(dat, country_name) {
+  des <- design_of(droplevels(dat))
+  arms <- list(
+    overall_insured = subset(des, insured == "Insured"),
+    overall_uninsured = subset(des, insured == "Uninsured"),
+    wlhiv_insured = subset(des, hiv == "HIV-positive" & insured == "Insured"),
+    wlhiv_uninsured = subset(des, hiv == "HIV-positive" & insured == "Uninsured"),
+    wwhiv_insured = subset(des, hiv == "HIV-negative" & insured == "Insured"),
+    wwhiv_uninsured = subset(des, hiv == "HIV-negative" & insured == "Uninsured")
   )
-
-  des_ins <- design_of(sub[insured, , drop = FALSE])
-  des_un <- design_of(sub[!insured, , drop = FALSE])
-  rows[[length(rows) + 1L]] <- table_row(
-    cty, "Age, years", "Mean (SD)",
-    c(
-      n = sum(insured),
-      stat = as.numeric(survey::svymean(~age, des_ins)),
-      sd = sqrt(as.numeric(survey::svyvar(~age, des_ins)))
-    ),
-    c(
-      n = sum(!insured),
-      stat = as.numeric(survey::svymean(~age, des_un)),
-      sd = sqrt(as.numeric(survey::svyvar(~age, des_un)))
-    ),
-    signed_smd(sub$age, insured, sub$weight)
+  blocks <- list(
+    list("Age group, years", "age_group", levels(dat$age_group)),
+    list("Residence", "residence", levels(dat$residence)),
+    list("Education", "education", levels(dat$education)),
+    list("Wealth quintile", "wealth", levels(dat$wealth)),
+    list("Marital status", "marital", levels(dat$marital)),
+    list("Children ever born", "parity", levels(dat$parity)),
+    list("Weekly media exposure", "media", levels(dat$media)),
+    list("Distance to a health facility", "distance", levels(dat$distance))
   )
+  rows <- list()
+  n_disp <- vapply(arms, function(a) fmt_int(nrow(a$variables)), character(1))
+  rows[[1]] <- data.frame(
+    country = country_name,
+    characteristic = "N (unweighted)",
+    level = "",
+    t(n_disp),
+    stringsAsFactors = FALSE,
+    check.names = FALSE
+  )
+  names(rows[[1]]) <- c("country", "characteristic", "level", unname(arm_specs))
 
-  for (var in names(characteristics)) {
-    x <- sub[[var]]
-    for (lv in levels(x)) {
-      ind <- as.numeric(x == lv)
-      rows[[length(rows) + 1L]] <- table_row(
-        cty, characteristics[[var]], lv,
-        c(
-          n = sum(x == lv & insured),
-          stat = 100 * sum(w_ins * ind[insured]) / sum(w_ins),
-          sd = NA
-        ),
-        c(
-          n = sum(x == lv & !insured),
-          stat = 100 * sum(w_un * ind[!insured]) / sum(w_un),
-          sd = NA
-        ),
-        signed_smd(ind, insured, sub$weight)
+  age_disp <- vapply(arms, function(a) {
+    ms <- wt_mean_sd(a)
+    fmt_mean_sd(ms["mean"], ms["sd"])
+  }, character(1))
+  rows[[2]] <- data.frame(
+    country = country_name,
+    characteristic = "Age, years, mean (SD)",
+    level = "Mean (SD)",
+    t(age_disp),
+    stringsAsFactors = FALSE,
+    check.names = FALSE
+  )
+  names(rows[[2]]) <- names(rows[[1]])
+
+  for (block in blocks) {
+    pcts <- lapply(arms, function(a) wt_pct(a, block[[2]], block[[3]]))
+    for (lv in block[[3]]) {
+      disp <- vapply(names(arms), function(nm) {
+        n_lv <- sum(arms[[nm]]$variables[[block[[2]]]] == lv, na.rm = TRUE)
+        fmt_n_pct(n_lv, pcts[[nm]][[lv]])
+      }, character(1))
+      rows[[length(rows) + 1L]] <- data.frame(
+        country = country_name,
+        characteristic = block[[1]],
+        level = lv,
+        t(disp),
+        stringsAsFactors = FALSE,
+        check.names = FALSE
       )
+      names(rows[[length(rows)]]) <- names(rows[[1]])
     }
   }
+  do.call(rbind, rows)
 }
 
-table1 <- do.call(rbind, rows)
-rownames(table1) <- NULL
-out <- file.path(tab_dir, "table1_by_insurance.csv")
-utils::write.csv(table1, out, row.names = FALSE)
-message("Wrote ", out)
-shown <- c("Age, years", "Residence", "HIV status")
-print(table1[table1$characteristic %in% shown, ], row.names = FALSE)
+expected_n <- list(
+  Ethiopia = c(
+    "Overall | Insured" = "2,240",
+    "Overall | Uninsured" = "3,407",
+    "WLHIV | Insured" = "59",
+    "WLHIV | Uninsured" = "84",
+    "WWHIV | Insured" = "2,181",
+    "WWHIV | Uninsured" = "3,323"
+  ),
+  Zambia = c(
+    "Overall | Insured" = "660",
+    "Overall | Uninsured" = "4,941",
+    "WLHIV | Insured" = "117",
+    "WLHIV | Uninsured" = "946",
+    "WWHIV | Insured" = "543",
+    "WWHIV | Uninsured" = "3,995"
+  ),
+  Rwanda = c(
+    "Overall | Insured" = "2,986",
+    "Overall | Uninsured" = "432",
+    "WLHIV | Insured" = "134",
+    "WLHIV | Uninsured" = "26",
+    "WWHIV | Insured" = "2,852",
+    "WWHIV | Uninsured" = "406"
+  )
+)
+
+file_of <- c(
+  Ethiopia = "table1_ethiopia.csv",
+  Zambia = "table2_zambia.csv",
+  Rwanda = "table3_rwanda.csv"
+)
+
+pieces <- vector("list", length(country_order))
+for (i in seq_along(country_order)) {
+  cty <- country_order[[i]]
+  message("Characteristics: ", cty)
+  tab <- one_table(d[d$country == cty, , drop = FALSE], cty)
+  n_row <- tab[tab$characteristic == "N (unweighted)", unname(arm_specs)]
+  want <- expected_n[[cty]]
+  got <- unlist(n_row[1, names(want)])
+  if (!identical(unname(got), unname(want))) {
+    stop("Table N for ", cty, " does not match the thesis.", call. = FALSE)
+  }
+  path <- file.path(tab_dir, file_of[[cty]])
+  utils::write.csv(tab, path, row.names = FALSE, na = "")
+  message("Wrote ", path)
+  pieces[[i]] <- tab
+}
+
+combined <- do.call(rbind, pieces)
+rownames(combined) <- NULL
+combined_path <- file.path(tab_dir, "characteristics_by_country.csv")
+utils::write.csv(combined, combined_path, row.names = FALSE, na = "")
+message("Wrote ", combined_path)

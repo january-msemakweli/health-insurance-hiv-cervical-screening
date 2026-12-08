@@ -1,4 +1,4 @@
-# 12. Figure 3. Subnational maps and the region-level scatter.
+# 12. Figure 2. Subnational maps and the region-level scatter.
 #
 # A: cervical cancer screening. B: insurance coverage. C: HIV.
 # D: region-level insurance against screening.
@@ -596,7 +596,16 @@ fig <- cowplot::plot_grid(
 )
 
 save_figure(
-  fig, "figure3_regional_maps",
+  fig, "figure2_region",
   width = 14.2, height = 12.4, dpi = 400
+)
+ggplot2::ggsave(
+  file.path(fig_dir, "figure2_region.png"),
+  fig,
+  width = 14.2,
+  height = 12.4,
+  units = "in",
+  dpi = 250,
+  bg = "white"
 )
 message("Colour scales: A 0-", fill_a, ", B 0-", fill_b, ", C 0-", fill_c)

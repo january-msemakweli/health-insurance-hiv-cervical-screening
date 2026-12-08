@@ -50,35 +50,57 @@ if (anyNA(d$region_code)) {
 
 d$insured01 <- as.integer(d$insured == "Insured")
 d$hiv01 <- as.integer(d$hiv == "HIV-positive")
-des <- design_of(d)
 
-keys <- c("country", "region_code")
-by_region <- function(formula, design) {
-  out <- as.data.frame(survey::svyby(
-    formula,
-    ~country + region_code,
-    design,
-    survey::svymean,
-    vartype = NULL
-  ))
-  out$country <- as.character(out$country)
-  out
+# Same region estimator as the thesis map: survey-weighted proportion
+# on the logit scale, within the country's own design, then the region.
+est_bin <- function(des_sub, varname) {
+  n <- nrow(des_sub$variables)
+  y <- as.integer(des_sub$variables[[varname]] == 1)
+  n_pos <- sum(y == 1L, na.rm = TRUE)
+  if (n < 1L) {
+    return(c(n = 0, pct = NA_real_))
+  }
+  if (n_pos == 0L) {
+    return(c(n = n, pct = 0))
+  }
+  des_sub$variables$.bin <- y
+  got <- tryCatch({
+    est <- survey::svyciprop(~I(.bin == 1), des_sub, method = "logit", level = 0.95)
+    c(n = n, pct = 100 * as.numeric(est))
+  }, error = function(e) {
+    c(n = n, pct = 100 * mean(y, na.rm = TRUE))
+  })
+  got
 }
 
-regional <- unique(d[, c("country", "country_code", "region_code", "region")])
-regional$country <- as.character(regional$country)
-n_tab <- stats::aggregate(
-  list(n = rep(1L, nrow(d))),
-  by = list(country = as.character(d$country), region_code = d$region_code),
-  FUN = sum
-)
-regional <- merge(regional, n_tab, by = keys)
-regional <- merge(regional, by_region(~screened, des), by = keys)
-regional <- merge(regional, by_region(~insured01, des), by = keys)
-regional <- merge(regional, by_region(~hiv01, des), by = keys)
-regional$screening <- 100 * regional$screened
-regional$insurance <- 100 * regional$insured01
-regional$hiv <- 100 * regional$hiv01
+pieces <- vector("list", length(country_order))
+for (i in seq_along(country_order)) {
+  cty <- country_order[[i]]
+  sub <- d[d$country == cty, , drop = FALSE]
+  des_c <- design_of(droplevels(sub))
+  regs <- sort(unique(sub$region_code))
+  rows <- vector("list", length(regs))
+  for (j in seq_along(regs)) {
+    rg <- regs[[j]]
+    des_r <- subset(des_c, region_code == rg)
+    scr <- est_bin(des_r, "screened")
+    ins <- est_bin(des_r, "insured01")
+    hiv <- est_bin(des_r, "hiv01")
+    rows[[j]] <- data.frame(
+      country = cty,
+      country_code = sub$country_code[match(rg, sub$region_code)],
+      region_code = rg,
+      region = sub$region[match(rg, sub$region_code)],
+      n = unname(scr[["n"]]),
+      screening = unname(scr[["pct"]]),
+      insurance = unname(ins[["pct"]]),
+      hiv = unname(hiv[["pct"]]),
+      stringsAsFactors = FALSE
+    )
+  }
+  pieces[[i]] <- do.call(rbind, rows)
+}
+regional <- do.call(rbind, pieces)
 
 regional$country <- factor(regional$country, levels = country_order)
 regional <- regional[order(regional$country, regional$region_code), ]
