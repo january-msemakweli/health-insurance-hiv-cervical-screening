@@ -207,8 +207,8 @@ def draw_country(short: str, c: dict, path: Path) -> None:
     an_lines = ["Analytic sample", fmt(c["n_analytic"])]
     ex1_lines = [
         f"{fmt(c['n_hiv_missing'])} excluded",
-        "Missing or indeterminate",
-        "HIV result",
+        "Not selected, or missing",
+        "or indeterminate",
     ]
     ex2_lines = [
         f"{fmt(c['n_age_out'])} excluded",
